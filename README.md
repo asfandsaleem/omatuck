@@ -22,7 +22,7 @@ settings card for everything.
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/<you>/omatuck.git --enable
+omarchy plugin add https://github.com/asfandsaleem/omatuck.git --enable
 ```
 
 Then disable the built-in dock if you want only one:
@@ -32,6 +32,15 @@ omarchy plugin disable omarchy.dock
 ```
 
 Configure from the dock itself: right-click the apps (grid) button.
+
+## Uninstall
+
+```bash
+omarchy plugin remove omatuck
+```
+
+Because Omatuck is a clone of `omarchy.dock`, removing it automatically
+re-enables the built-in dock — your desktop goes back to stock.
 
 ## Requirements
 
