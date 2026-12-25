@@ -1385,7 +1385,7 @@ PanelWindow {
         width: parent.width
         label: strings.t("dockTiles.autoHide")
         checked: window.autohide
-        onClicked: Util.execDetached("omarchy-dock autohide " + (window.autohide ? "off" : "on"))
+        onClicked: Util.execDetached("omarchy-dock visibility " + (window.autohide ? "always" : "hidden"))
       }
       }
     }

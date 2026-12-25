@@ -114,7 +114,11 @@ Item {
 
   readonly property string position: DockModel.normalizePosition(dockConfig.position)
   readonly property bool vertical: DockModel.isVertical(position)
-  readonly property bool autohide: dockConfig.autohide === true
+  // omarchy-dock visibility "hidden" is the auto-hide mode; the retired
+  // autohide key only matters for shell.json files that predate it.
+  readonly property bool autohide: dockConfig.visibility !== undefined
+    ? dockConfig.visibility === "hidden"
+    : dockConfig.autohide === true
 
   // The dock's order for the session, as desktop ids, set when the user moves
   // an app: a drag moves it, and keeping it in the dock puts it at the end. An
@@ -794,6 +798,7 @@ Item {
         itemModelCount: itemModel.count,
         apps: DesktopEntries.applications.values.length,
         dockConfig: root.dockConfig,
+        autohide: root.autohide,
         pinnedKeys: root.pinnedKeys,
         minimizedItems: root.minimizedItems.map(function(tile) { return { key: tile.key, title: tile.title, address: tile.address } }),
         tiles: root.tiles,
