@@ -107,6 +107,11 @@ Item {
   }
 
   readonly property var appLibrary: shell ? shell.appLibrary : null
+
+  // Called by the menu entry point (Menu.qml) when the Omarchy menu summons
+  // this plugin: opens the app grid.
+  function openAppGrid() { appGrid.open() }
+
   readonly property string position: DockModel.normalizePosition(dockConfig.position)
   readonly property bool vertical: DockModel.isVertical(position)
   readonly property bool autohide: dockConfig.autohide === true
