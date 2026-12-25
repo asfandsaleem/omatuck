@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "omatuck",
+  "name": "Omatuck",
+  "version": "0.1.0",
+  "author": "asfand",
+  "description": "A dock that tucks away: minimized-window tiles, hover magnification, and a full settings card",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Dock.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.dock"
+  }
+}

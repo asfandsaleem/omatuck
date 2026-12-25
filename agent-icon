@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# agent-icon <pid> — print the agent provider id (e.g. "devin") for the
+# coding agent running under the terminal that owns window pid <pid>.
+# Prints nothing when no known agent is found in the process subtree.
+set -u
+
+root="${1:-}"
+[[ "$root" =~ ^[0-9]+$ ]] || exit 0
+[ -d "/proc/$root" ] || exit 0
+
+assets="${AGENT_ICON_ASSETS:-/usr/share/omarchy/shell/plugins/agents/assets}"
+[ -d "$assets" ] || exit 0
+
+# Provider ids come from the shipped svg marks. Longest first so a longer
+# name can never be shadowed by a shorter prefix of it.
+ids=$(find "$assets" -maxdepth 1 -name '*.svg' -printf '%f\n' \
+      | sed 's/\.svg$//' | grep -v -- '-light$' \
+      | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2-)
+[ -n "$ids" ] || exit 0
+
+# One snapshot of the process table: pid, ppid, args.
+declare -A kids=()
+while read -r p pp _rest; do
+  kids["$pp"]+="$p "
+done < <(ps -eo pid=,ppid=,args= --no-headers)
+
+queue=("$root")
+declare -A seen=()
+while ((${#queue[@]})); do
+  p="${queue[0]}"
+  queue=("${queue[@]:1}")
+  [[ -v seen["$p"] ]] && continue
+  seen["$p"]=1
+
+  cl=$(cat "/proc/$p/cmdline" 2>/dev/null | tr '\0' ' ')
+  if [[ -n $cl ]]; then
+    while IFS= read -r id; do
+      [[ -n $id ]] || continue
+      if [[ $cl =~ (^|[^[:alnum:]_.-])$id([^[:alnum:]_.-]|$) ]]; then
+        # Prefer the real icon downloaded from the provider's website
+        # (icons/<id>.png beside this script); fall back to the agents
+        # panel's bundled brand svg.
+        script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        if [ -f "$script_dir/icons/$id.png" ]; then
+          echo "$script_dir/icons/$id.png"
+        elif [ -f "$assets/$id.svg" ]; then
+          echo "$assets/$id.svg"
+        else
+          echo "$id"
+        fi
+        exit 0
+      fi
+    done <<< "$ids"
+  fi
+
+  for c in ${kids["$p"]:-}; do queue+=("$c"); done
+done
+exit 0

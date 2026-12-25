@@ -1,0 +1,22 @@
+{
+  "dockMenu.options": "Options",
+  "dockMenu.openAtLogin": "Open at Login",
+  "dockMenu.showAllWindows": "Show All Windows",
+  "dockMenu.hide": "Hide",
+  "dockMenu.restore": "Restore",
+  "dockMenu.closeWindow": "Close Window",
+  "dockMenu.windowOnWorkspace": "%1 — %2",
+  "dockMenu.tileSettings": "Dock Settings…",
+  "dockTiles.style.color": "Original",
+  "dockTiles.style.mono": "Monochrome",
+  "dockTiles.tint.white": "White",
+  "dockTiles.tint.theme": "Theme",
+  "dockTiles.tint.custom": "Custom",
+  "dockTiles.position": "Position",
+  "dockTiles.iconSize": "Icon Size",
+  "dockTiles.width": "Tile Width",
+  "dockTiles.height": "Tile Height",
+  "dockTiles.animation": "Animation",
+  "dockTiles.showTitle": "Show Window Title",
+  "dockTiles.autoHide": "Auto-hide"
+}

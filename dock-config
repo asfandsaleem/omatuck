@@ -1,0 +1,36 @@
+#!/bin/bash
+
+# dock-config — read/write the omatuck plugin's settings in shell.json.
+#
+#   dock-config <key>                  print a setting
+#   dock-config <key> <value>          set a setting
+#
+# Settings live under .dock.tiles in ~/.config/omarchy/shell.json; the dock's
+# file watch picks the change up on its own.
+
+set -euo pipefail
+
+CONFIG_FILE="$HOME/.config/omarchy/shell.json"
+
+fail() { echo "dock-config: $*" >&2; exit 1; }
+
+[[ -f $CONFIG_FILE ]] || fail "no shell.json at $CONFIG_FILE"
+
+key="${1:-}"
+[[ $key =~ ^[a-zA-Z][a-zA-Z0-9]*$ ]] || fail "bad key: ${key:-<none>}"
+
+case "${2:-}" in
+  "")
+    jq -r --arg k "$key" '.dock.tiles[$k] // empty' "$CONFIG_FILE"
+    ;;
+  *)
+    value="$2"
+    tmp=$(mktemp "$CONFIG_FILE.XXXXXX")
+    if [[ $value =~ ^-?[0-9]+(\.[0-9]+)?$ || $value == "true" || $value == "false" ]]; then
+      jq --arg k "$key" --argjson v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$CONFIG_FILE" >"$tmp"
+    else
+      jq --arg k "$key" --arg v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$CONFIG_FILE" >"$tmp"
+    fi
+    mv "$tmp" "$CONFIG_FILE"
+    ;;
+esac
