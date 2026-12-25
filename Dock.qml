@@ -340,7 +340,7 @@ Item {
       var icons = Object.assign({}, root.agentIcons)
       icons[job.address] = out
         ? (out.charAt(0) === "/" ? "file://" + out
-           : "file:///usr/share/omarchy/shell/plugins/agents/assets/" + out + ".svg")
+           : "file://" + root.omarchyPath + "/shell/plugins/agents/assets/" + out + ".svg")
         : ""
       root.agentIcons = icons
       // The provider id is the file's basename whether the script returned a
