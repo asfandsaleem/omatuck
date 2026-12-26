@@ -5,15 +5,10 @@
 #   omatuck-login enable <desktop-id> <line> [<line>...]
 #   omatuck-login disable <desktop-id>
 #
-# Every entry the dock writes carries the X-omatuck-Autostart marker. The
-# toggle only ever touches entries carrying that marker, so a user's own
-# autostart file for the same app is never overwritten or deleted.
-#
-# The check and the mutation are made safe by claiming the path first:
-# whatever sits at the entry path is atomically renamed aside, inspected,
-# and either discarded (ours) or put back (foreign). Nothing is ever
-# written through a symlink, and a foreign entry that appears mid-operation
-# is never clobbered — the final link only succeeds on a free path.
+# Entries live at omatuck-<id>.desktop inside the shared autostart dir —
+# filenames in the dock's own namespace. The dock only ever creates,
+# replaces, or removes those names, so a user's own <id>.desktop is never
+# read, claimed, moved, or deleted, and there is no shared state to race.
 
 set -euo pipefail
 
@@ -29,52 +24,14 @@ action="$1"
 key="$2"
 # Desktop ids become a filename; keep them inside $DIR.
 [[ $key =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || fail "bad desktop id: $key"
-path="$DIR/$key.desktop"
-
-# Claim whatever sits at $path into $claim (same filesystem, atomic rename).
-# Prints nothing; returns nonzero when the path cannot be claimed.
-claim_path() {
-  claim_dir=$(mktemp -d "$DIR/.omatuck-claim.XXXXXX") || return 1
-  claim="$claim_dir/entry"
-  if [ -e "$path" ] || [ -L "$path" ]; then
-    mv -T "$path" "$claim" 2>/dev/null || { rm -rf "$claim_dir"; return 1; }
-  else
-    : > "$claim"   # marker for "nothing was there"
-    claimed_empty=1
-  fi
-}
-
-# True when $claim is a regular file this dock wrote.
-is_ours() {
-  [ -f "$claim" ] && [ ! -L "$claim" ] && grep -qF "$MARKER" "$claim"
-}
-
-# Put a claimed foreign entry back. If something new already sits at $path,
-# the claim is preserved under a sibling name instead of being clobbered.
-restore_claim() {
-  if [ "$claimed_empty" = 1 ]; then
-    rm -rf "$claim_dir"
-    return 0
-  fi
-  # mv -n reports success even when it skips an existing destination, so
-  # check the claim itself: anything left over goes to a sibling name
-  # rather than being deleted with the claim directory.
-  mv -n "$claim" "$path" 2>/dev/null || true
-  if [ -e "$claim" ] || [ -L "$claim" ]; then
-    mv "$claim" "$path.omatuck-orphan"
-  fi
-  rm -rf "$claim_dir"
-}
+path="$DIR/omatuck-$key.desktop"
 
 case "$action" in
   disable)
-    mkdir -p "$DIR"
-    claimed_empty=0
-    claim_path || exit 0
-    if is_ours; then
-      rm -rf "$claim_dir"
-    else
-      restore_claim
+    # Only ever our own name; the marker guard also spares a hand-made
+    # file that happens to carry our prefix.
+    if [ -f "$path" ] && [ ! -L "$path" ] && grep -qF "$MARKER" "$path"; then
+      rm -f "$path"
     fi
     ;;
 
@@ -82,23 +39,10 @@ case "$action" in
     shift 2
     (( $# >= 1 )) || fail "enable needs at least one file line"
     mkdir -p "$DIR"
-    claimed_empty=0
-    claim_path || exit 1
-    if [ "$claimed_empty" != 1 ] && ! is_ours; then
-      # A foreign entry (or a link) already owns this name: leave it alone.
-      restore_claim
-      exit 0
-    fi
-    # Ours or absent: write the fresh entry and link it onto the free path.
-    tmp="$claim_dir/new"
+    tmp=$(mktemp "$DIR/.omatuck-entry.XXXXXX")
     printf '%s\n' "$@" "$MARKER" >"$tmp"
-    # ln, not mv: it fails rather than overwrite if a foreign entry appeared
-    # after the claim, so the newest file on the path always wins.
-    if ln "$tmp" "$path" 2>/dev/null; then
-      rm -rf "$claim_dir"
-    else
-      mv "$tmp" "$path.omatuck-pending"
-      rm -rf "$claim_dir"
-    fi
+    # Atomic replace of our own name: a link at the path is swapped out,
+    # never written through, and nothing foreign is displaced.
+    mv -fT "$tmp" "$path" || { rm -f "$tmp"; exit 1; }
     ;;
 esac

@@ -656,7 +656,9 @@ Item {
   property string autostartProbePath: ""
 
   function autostartPath(key) {
-    return root.autostartDir + "/" + key + ".desktop"
+    // omatuck-<id>.desktop: the dock's own namespace inside the shared
+    // autostart dir, so a user's <id>.desktop is never touched.
+    return root.autostartDir + "/omatuck-" + key + ".desktop"
   }
 
   function probeAutostart(key) {
@@ -690,9 +692,8 @@ Item {
       lines.push("X-GNOME-Autostart-enabled=true")
       args = " " + lines.map(function(line) { return Util.shellQuote(line) }).join(" ")
     }
-    // omatuck-login owns the whole operation: it claims the entry path,
-    // verifies ownership, and only then writes — a foreign or linked entry
-    // is put back untouched.
+    // omatuck-login writes only omatuck-<id>.desktop — the dock's own
+    // namespace — so user entries are never read or displaced.
     Util.execDetached('"' + root.loginScript + '" ' + (enabled ? "enable" : "disable") +
       " " + Util.shellQuote(key) + args)
   }
