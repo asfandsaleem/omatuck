@@ -645,13 +645,14 @@ Item {
 
   function setOpenAtLogin(key, enabled) {
     var path = root.autostartPath(key)
-    var marker = root.autostartMarker
+    var p = Util.shellQuote(path)
+    var m = Util.shellQuote(root.autostartMarker)
     if (!enabled) {
-      // Remove only an entry this dock wrote; a foreign autostart entry for
-      // the same app stays untouched.
-      Util.execDetached("if [ -f " + Util.shellQuote(path) + " ] && grep -qF " +
-        Util.shellQuote(marker) + " " + Util.shellQuote(path) + "; then rm -f " +
-        Util.shellQuote(path) + "; fi")
+      // Remove only a regular file this dock wrote. The check and the remove
+      // run in one shell so nothing can swap the entry in between, and links
+      // are refused outright: rm would only drop the link while grep -qF
+      // would have judged the target's contents.
+      Util.execDetached("[ -f " + p + " ] && [ ! -L " + p + " ] && grep -qF " + m + " " + p + " && rm -f " + p)
       return
     }
     var entry = DesktopEntries.byId(key)
@@ -670,13 +671,19 @@ Item {
       "Exec=" + exec
     ]
     if (entry.icon) lines.push("Icon=" + String(entry.icon))
-    lines.push(marker, "X-GNOME-Autostart-enabled=true")
-    // An existing entry without our marker belongs to the user; leave it be.
-    var guard = "if [ -f " + Util.shellQuote(path) + " ] && ! grep -qF " +
-      Util.shellQuote(marker) + " " + Util.shellQuote(path) + "; then exit 0; fi; "
-    var command = guard + "mkdir -p " + Util.shellQuote(root.autostartDir) +
-      " && printf '%s\\n' " + lines.map(function(line) { return Util.shellQuote(line) }).join(" ") +
-      " > " + Util.shellQuote(path)
+    lines.push(root.autostartMarker, "X-GNOME-Autostart-enabled=true")
+    // One shell block owns the whole decision: an existing entry must be a
+    // regular file carrying our marker or we leave it alone; the write goes
+    // to a temp file and mv replaces the path, so a symlink is swapped out
+    // rather than followed and a foreign target is never written through.
+    var command =
+      "if [ -e " + p + " ] || [ -L " + p + " ]; then " +
+      "  [ -f " + p + " ] && [ ! -L " + p + " ] && grep -qF " + m + " " + p + " || exit 0; " +
+      "fi; " +
+      "mkdir -p " + Util.shellQuote(root.autostartDir) + " || exit 1; " +
+      "tmp=$(mktemp " + Util.shellQuote(root.autostartDir + "/.omatuck.XXXXXX") + ") || exit 1; " +
+      "printf '%s\\n' " + lines.map(function(line) { return Util.shellQuote(line) }).join(" ") +
+      " > \"$tmp\" && mv -f \"$tmp\" " + p
     Util.execDetached(command)
   }
 

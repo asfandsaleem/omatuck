@@ -25,17 +25,36 @@ case "${2:-}" in
     ;;
   *)
     value="$2"
-    # Serialize the read-modify-write: settings writes can arrive in bursts
-    # (sliders, rapid toggles) and two racing writers would each persist a
-    # stale copy of the whole file, silently dropping the other's change.
+    # Serialize our own writes, then guard the read-modify-write with a
+    # final revision check: writers that don't take the lock (the shell,
+    # omarchy-dock) can still land mid-write, so if shell.json changed
+    # since the snapshot we retry from a fresh read instead of clobbering
+    # their change.
     exec 9>"${XDG_RUNTIME_DIR:-/tmp}/omatuck-dock-config.lock"
     flock -w 10 9 || fail "timed out waiting for another dock-config write"
-    tmp=$(mktemp "$CONFIG_FILE.XXXXXX")
-    if [[ $value =~ ^-?[0-9]+(\.[0-9]+)?$ || $value == "true" || $value == "false" ]]; then
-      jq --arg k "$key" --argjson v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$CONFIG_FILE" >"$tmp"
-    else
-      jq --arg k "$key" --arg v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$CONFIG_FILE" >"$tmp"
-    fi
-    mv "$tmp" "$CONFIG_FILE"
+
+    attempt=0
+    while :; do
+      attempt=$((attempt + 1))
+      (( attempt > 20 )) && fail "shell.json kept changing; giving up"
+
+      base=$(mktemp "${TMPDIR:-/tmp}/omatuck-shell.XXXXXX")
+      cp -- "$CONFIG_FILE" "$base" || fail "cannot read $CONFIG_FILE"
+      tmp=$(mktemp "$CONFIG_FILE.XXXXXX")
+      if [[ $value =~ ^-?[0-9]+(\.[0-9]+)?$ || $value == "true" || $value == "false" ]]; then
+        jq --arg k "$key" --argjson v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$base" >"$tmp"
+      else
+        jq --arg k "$key" --arg v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$base" >"$tmp"
+      fi
+
+      # The file must still be exactly what we based the edit on. If another
+      # writer landed meanwhile, drop this attempt and redo it from scratch.
+      if cmp -s -- "$CONFIG_FILE" "$base"; then
+        mv "$tmp" "$CONFIG_FILE"
+        rm -f "$base"
+        break
+      fi
+      rm -f "$tmp" "$base"
+    done
     ;;
 esac
