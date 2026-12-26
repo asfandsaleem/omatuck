@@ -69,10 +69,10 @@ Item {
   }
   readonly property var defaultDockConfig: dockSection(root.defaultShellConfig)
 
-  // Live tile-setting overrides: the settings card writes shell.json through
-  // dock-config for persistence, but that round-trip takes seconds. Overrides
-  // apply the moment a control moves and are dropped once the file watch
-  // delivers the saved values back.
+  // Live tile-setting overrides: the settings card writes omatuck's settings
+  // file through dock-config for persistence, but that round-trip takes
+  // seconds. Overrides apply the moment a control moves and are dropped once
+  // the file watch delivers the saved values back.
   property var tileOverrides: ({})
   onDockConfigChanged: { pendingPins = null; tileOverrides = ({}) }
 
@@ -83,13 +83,36 @@ Item {
     tileOverrides = o
   }
 
-  // Minimized-tile appearance knobs from shell.json dock.tiles, written by the
-  // bundled dock-config helper; the file watch delivers changes live.
+  // Tile settings persist in a file only dock-config writes, so settings
+  // saves can never race the shell's or omarchy-dock's shell.json writes.
+  // Values saved earlier under shell.json's dock.tiles still apply as a
+  // fallback beneath this file's values.
+  readonly property string tileSettingsPath: {
+    var configHome = Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")
+    return configHome + "/omarchy/omatuck/settings.json"
+  }
+  property var tileFileSettings: ({})
+
+  function parseTileSettings(text) {
+    try {
+      var parsed = JSON.parse(text)
+      root.tileFileSettings = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : ({})
+    } catch (e) {
+      root.tileFileSettings = ({})
+    }
+    // The file has caught up with whatever the settings card previewed.
+    root.tileOverrides = ({})
+  }
+
+  // Minimized-tile appearance knobs: defaults, then legacy shell.json
+  // dock.tiles, then the dock-config file, then live overrides on top.
   readonly property var tiles: {
     var t = dockConfig.tiles || {}
+    var f = tileFileSettings || {}
     var o = tileOverrides || {}
     var src = {}
     for (var k in t) src[k] = t[k]
+    for (var k in f) src[k] = f[k]
     for (var k in o) src[k] = o[k]
     function num(v, d) { var n = Number(v); return isNaN(n) ? d : n }
     function str(v, d) { return v === undefined || v === null ? d : String(v) }
@@ -623,10 +646,12 @@ Item {
   // "Open at Login" keeps an XDG autostart entry for the app, like the macOS
   // Dock's Options > Open at Login.
   readonly property string autostartDir: Quickshell.env("HOME") + "/.config/autostart"
-  // Written into every .desktop file this dock creates. Toggling login items
-  // only ever touches entries carrying this marker, so a user's own autostart
-  // entry for the same app is never overwritten or deleted.
+  // Written into every .desktop file this dock creates (by omatuck-login,
+  // which carries the same constant). Toggling login items only ever
+  // touches entries carrying this marker, so a user's own autostart entry
+  // for the same app is never overwritten or deleted.
   readonly property string autostartMarker: "X-omatuck-Autostart=true"
+  readonly property string loginScript: String(Qt.resolvedUrl("omatuck-login")).replace(/^file:\/\//, "")
   property string autostartProbeKey: ""
   property string autostartProbePath: ""
 
@@ -644,47 +669,32 @@ Item {
   }
 
   function setOpenAtLogin(key, enabled) {
-    var path = root.autostartPath(key)
-    var p = Util.shellQuote(path)
-    var m = Util.shellQuote(root.autostartMarker)
-    if (!enabled) {
-      // Remove only a regular file this dock wrote. The check and the remove
-      // run in one shell so nothing can swap the entry in between, and links
-      // are refused outright: rm would only drop the link while grep -qF
-      // would have judged the target's contents.
-      Util.execDetached("[ -f " + p + " ] && [ ! -L " + p + " ] && grep -qF " + m + " " + p + " && rm -f " + p)
-      return
+    var args = ""
+    if (enabled) {
+      var entry = DesktopEntries.byId(key)
+      if (!entry) return
+      var exec = String(entry.execString || "")
+      if (!exec && entry.command) {
+        exec = Array.isArray(entry.command) ? entry.command.join(" ") : String(entry.command)
+      }
+      // Field codes like %U have no file to act on at login.
+      exec = exec.replace(/%[%a-zA-Z]/g, function(match) { return match === "%%" ? "%" : "" }).trim()
+      if (!exec) return
+      var lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        "Name=" + (entry.name || key),
+        "Exec=" + exec
+      ]
+      if (entry.icon) lines.push("Icon=" + String(entry.icon))
+      lines.push("X-GNOME-Autostart-enabled=true")
+      args = " " + lines.map(function(line) { return Util.shellQuote(line) }).join(" ")
     }
-    var entry = DesktopEntries.byId(key)
-    if (!entry) return
-    var exec = String(entry.execString || "")
-    if (!exec && entry.command) {
-      exec = Array.isArray(entry.command) ? entry.command.join(" ") : String(entry.command)
-    }
-    // Field codes like %U have no file to act on at login.
-    exec = exec.replace(/%[%a-zA-Z]/g, function(match) { return match === "%%" ? "%" : "" }).trim()
-    if (!exec) return
-    var lines = [
-      "[Desktop Entry]",
-      "Type=Application",
-      "Name=" + (entry.name || key),
-      "Exec=" + exec
-    ]
-    if (entry.icon) lines.push("Icon=" + String(entry.icon))
-    lines.push(root.autostartMarker, "X-GNOME-Autostart-enabled=true")
-    // One shell block owns the whole decision: an existing entry must be a
-    // regular file carrying our marker or we leave it alone; the write goes
-    // to a temp file and mv replaces the path, so a symlink is swapped out
-    // rather than followed and a foreign target is never written through.
-    var command =
-      "if [ -e " + p + " ] || [ -L " + p + " ]; then " +
-      "  [ -f " + p + " ] && [ ! -L " + p + " ] && grep -qF " + m + " " + p + " || exit 0; " +
-      "fi; " +
-      "mkdir -p " + Util.shellQuote(root.autostartDir) + " || exit 1; " +
-      "tmp=$(mktemp " + Util.shellQuote(root.autostartDir + "/.omatuck.XXXXXX") + ") || exit 1; " +
-      "printf '%s\\n' " + lines.map(function(line) { return Util.shellQuote(line) }).join(" ") +
-      " > \"$tmp\" && mv -f \"$tmp\" " + p
-    Util.execDetached(command)
+    // omatuck-login owns the whole operation: it claims the entry path,
+    // verifies ownership, and only then writes — a foreign or linked entry
+    // is put back untouched.
+    Util.execDetached('"' + root.loginScript + '" ' + (enabled ? "enable" : "disable") +
+      " " + Util.shellQuote(key) + args)
   }
 
   FileView {
@@ -702,6 +712,16 @@ Item {
     onLoaded: probe()
     onFileChanged: probe()
     onLoadFailed: { exists = false; marked = false }
+  }
+
+  FileView {
+    id: tileSettingsView
+    path: root.tileSettingsPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.parseTileSettings(text())
+    onFileChanged: root.parseTileSettings(text())
+    onLoadFailed: root.tileFileSettings = ({})
   }
 
   // The dock shows on every workspace; refresh only needs to re-read

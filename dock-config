@@ -1,60 +1,51 @@
 #!/bin/bash
 
-# dock-config — read/write the omatuck plugin's settings in shell.json.
+# dock-config — read/write omatuck's tile settings.
 #
 #   dock-config <key>                  print a setting
 #   dock-config <key> <value>          set a setting
 #
-# Settings live under .dock.tiles in ~/.config/omarchy/shell.json; the dock's
-# file watch picks the change up on its own.
+# Settings live in ~/.config/omarchy/omatuck/settings.json — a file only
+# this helper writes, so there is no shared-file read-modify-write race
+# with the shell or omarchy-dock. The dock's file watch picks changes up.
+# (Values written before this move still apply: the dock merges them from
+# shell.json's dock.tiles as a fallback.)
 
 set -euo pipefail
 
-CONFIG_FILE="$HOME/.config/omarchy/shell.json"
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/omatuck/settings.json"
+LOCK_FILE="${XDG_RUNTIME_DIR:-/tmp}/omatuck-dock-config.lock"
 
 fail() { echo "dock-config: $*" >&2; exit 1; }
-
-[[ -f $CONFIG_FILE ]] || fail "no shell.json at $CONFIG_FILE"
 
 key="${1:-}"
 [[ $key =~ ^[a-zA-Z][a-zA-Z0-9]*$ ]] || fail "bad key: ${key:-<none>}"
 
 case "${2:-}" in
   "")
-    jq -r --arg k "$key" '.dock.tiles[$k] // empty' "$CONFIG_FILE"
+    [[ -f $CONFIG_FILE ]] || exit 0
+    jq -r --arg k "$key" '.[$k] // empty' "$CONFIG_FILE"
     ;;
   *)
     value="$2"
-    # Serialize our own writes, then guard the read-modify-write with a
-    # final revision check: writers that don't take the lock (the shell,
-    # omarchy-dock) can still land mid-write, so if shell.json changed
-    # since the snapshot we retry from a fresh read instead of clobbering
-    # their change.
-    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/omatuck-dock-config.lock"
+    # Our own writes can still arrive in bursts (one per slider release);
+    # serialize them so none reads a stale copy of our file.
+    exec 9>"$LOCK_FILE"
     flock -w 10 9 || fail "timed out waiting for another dock-config write"
+    mkdir -p "$(dirname "$CONFIG_FILE")"
 
-    attempt=0
-    while :; do
-      attempt=$((attempt + 1))
-      (( attempt > 20 )) && fail "shell.json kept changing; giving up"
+    tmp=$(mktemp "$CONFIG_FILE.XXXXXX")
+    if [[ $value =~ ^-?[0-9]+(\.[0-9]+)?$ || $value == "true" || $value == "false" ]]; then
+      set_json=(--argjson v "$value")
+    else
+      set_json=(--arg v "$value")
+    fi
 
-      base=$(mktemp "${TMPDIR:-/tmp}/omatuck-shell.XXXXXX")
-      cp -- "$CONFIG_FILE" "$base" || fail "cannot read $CONFIG_FILE"
-      tmp=$(mktemp "$CONFIG_FILE.XXXXXX")
-      if [[ $value =~ ^-?[0-9]+(\.[0-9]+)?$ || $value == "true" || $value == "false" ]]; then
-        jq --arg k "$key" --argjson v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$base" >"$tmp"
-      else
-        jq --arg k "$key" --arg v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$base" >"$tmp"
-      fi
-
-      # The file must still be exactly what we based the edit on. If another
-      # writer landed meanwhile, drop this attempt and redo it from scratch.
-      if cmp -s -- "$CONFIG_FILE" "$base"; then
-        mv "$tmp" "$CONFIG_FILE"
-        rm -f "$base"
-        break
-      fi
-      rm -f "$tmp" "$base"
-    done
+    if [[ -f $CONFIG_FILE ]]; then
+      jq --arg k "$key" "${set_json[@]}" '.[$k] = $v' "$CONFIG_FILE" >"$tmp"
+    else
+      jq -n --arg k "$key" "${set_json[@]}" '{($k): $v}' >"$tmp"
+    fi
+    mv "$tmp" "$CONFIG_FILE"
     ;;
 esac

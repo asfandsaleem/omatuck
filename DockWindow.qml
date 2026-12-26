@@ -188,7 +188,7 @@ PanelWindow {
 
   function setTile(key, value) {
     // Apply in memory first so sliders and toggles respond while dragging;
-    // dock-config persists the same value to shell.json in the background.
+    // dock-config persists the same value to omatuck's settings file in the background.
     previewTile(key, value)
     if (!window.dockConfigScript) return
     Util.execDetached('"' + window.dockConfigScript + '" ' + key + ' ' + value)
@@ -1106,7 +1106,7 @@ PanelWindow {
   }
 
   // Minimized-tile settings: style, tint, sizes and motion, written through
-  // dock-config into shell.json where the dock's file watch picks them up.
+  // dock-config into omatuck's settings file where the dock's file watch picks it up.
   BorderSurface {
     id: tileSettings
     objectName: "tileSettings"
