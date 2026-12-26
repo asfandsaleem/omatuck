@@ -180,10 +180,16 @@ PanelWindow {
   property bool tileSettingsOpen: false
   readonly property string dockConfigScript: String(Qt.resolvedUrl("dock-config")).replace(/^file:\/\//, "")
 
+  // Live-only update: sliders call this on every move so the dock previews
+  // the value without spawning a shell.json writer per tick.
+  function previewTile(key, value) {
+    if (window.dock && window.dock.setTileLive) window.dock.setTileLive(key, value)
+  }
+
   function setTile(key, value) {
     // Apply in memory first so sliders and toggles respond while dragging;
     // dock-config persists the same value to shell.json in the background.
-    if (window.dock && window.dock.setTileLive) window.dock.setTileLive(key, value)
+    previewTile(key, value)
     if (!window.dockConfigScript) return
     Util.execDetached('"' + window.dockConfigScript + '" ' + key + ' ' + value)
   }
@@ -1295,6 +1301,14 @@ PanelWindow {
 
           function hex(v) { return ("0" + Math.round(v * 255).toString(16)).slice(-2) }
 
+          function composedTint(channel, v) {
+            var c = tintColor
+            var r = channel === "r" ? v : c.r
+            var g = channel === "g" ? v : c.g
+            var b = channel === "b" ? v : c.b
+            return "#" + hex(r) + hex(g) + hex(b)
+          }
+
           Repeater {
             model: [
               { channel: "r", label: "R" },
@@ -1326,11 +1340,10 @@ PanelWindow {
                 readonly property real channelValue: modelData.channel === "r" ? base.r : modelData.channel === "g" ? base.g : base.b
                 value: channelValue
                 onMoved: function(v) {
-                  var c = base
-                  var r = modelData.channel === "r" ? v : c.r
-                  var g = modelData.channel === "g" ? v : c.g
-                  var b = modelData.channel === "b" ? v : c.b
-                  window.setTile("tint", "#" + parent.parent.hex(r) + parent.parent.hex(g) + parent.parent.hex(b))
+                  window.previewTile("tint", parent.parent.composedTint(modelData.channel, v))
+                }
+                onReleased: function(v) {
+                  window.setTile("tint", parent.parent.composedTint(modelData.channel, v))
                 }
               }
             }
@@ -1368,7 +1381,8 @@ PanelWindow {
               maximum: modelData.max
               step: modelData.step
               value: Number(tileSettings.tiles[modelData.key] !== undefined ? tileSettings.tiles[modelData.key] : (modelData.key === "iconScale" ? 1 : modelData.key === "width" ? 1.9 : modelData.key === "height" ? 0.62 : 1))
-              onMoved: function(v) { window.setTile(modelData.key, String(Math.round(v * 100) / 100)) }
+              onMoved: function(v) { window.previewTile(modelData.key, String(Math.round(v * 100) / 100)) }
+              onReleased: function(v) { window.setTile(modelData.key, String(Math.round(v * 100) / 100)) }
             }
           }
         }

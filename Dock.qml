@@ -623,6 +623,10 @@ Item {
   // "Open at Login" keeps an XDG autostart entry for the app, like the macOS
   // Dock's Options > Open at Login.
   readonly property string autostartDir: Quickshell.env("HOME") + "/.config/autostart"
+  // Written into every .desktop file this dock creates. Toggling login items
+  // only ever touches entries carrying this marker, so a user's own autostart
+  // entry for the same app is never overwritten or deleted.
+  readonly property string autostartMarker: "X-omatuck-Autostart=true"
   property string autostartProbeKey: ""
   property string autostartProbePath: ""
 
@@ -636,13 +640,18 @@ Item {
   }
 
   function openAtLoginEnabled(key) {
-    return root.autostartProbeKey === key && autostartProbe.exists
+    return root.autostartProbeKey === key && autostartProbe.exists && autostartProbe.marked
   }
 
   function setOpenAtLogin(key, enabled) {
     var path = root.autostartPath(key)
+    var marker = root.autostartMarker
     if (!enabled) {
-      Util.execDetached("rm -f " + Util.shellQuote(path))
+      // Remove only an entry this dock wrote; a foreign autostart entry for
+      // the same app stays untouched.
+      Util.execDetached("if [ -f " + Util.shellQuote(path) + " ] && grep -qF " +
+        Util.shellQuote(marker) + " " + Util.shellQuote(path) + "; then rm -f " +
+        Util.shellQuote(path) + "; fi")
       return
     }
     var entry = DesktopEntries.byId(key)
@@ -661,8 +670,11 @@ Item {
       "Exec=" + exec
     ]
     if (entry.icon) lines.push("Icon=" + String(entry.icon))
-    lines.push("X-GNOME-Autostart-enabled=true")
-    var command = "mkdir -p " + Util.shellQuote(root.autostartDir) +
+    lines.push(marker, "X-GNOME-Autostart-enabled=true")
+    // An existing entry without our marker belongs to the user; leave it be.
+    var guard = "if [ -f " + Util.shellQuote(path) + " ] && ! grep -qF " +
+      Util.shellQuote(marker) + " " + Util.shellQuote(path) + "; then exit 0; fi; "
+    var command = guard + "mkdir -p " + Util.shellQuote(root.autostartDir) +
       " && printf '%s\\n' " + lines.map(function(line) { return Util.shellQuote(line) }).join(" ") +
       " > " + Util.shellQuote(path)
     Util.execDetached(command)
@@ -674,9 +686,15 @@ Item {
     watchChanges: true
     printErrors: false
     property bool exists: false
-    onLoaded: exists = text().length > 0
-    onFileChanged: exists = text().length > 0
-    onLoadFailed: exists = false
+    property bool marked: false
+    function probe() {
+      var content = text()
+      exists = content.length > 0
+      marked = content.indexOf(root.autostartMarker) >= 0
+    }
+    onLoaded: probe()
+    onFileChanged: probe()
+    onLoadFailed: { exists = false; marked = false }
   }
 
   // The dock shows on every workspace; refresh only needs to re-read

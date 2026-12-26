@@ -25,6 +25,11 @@ case "${2:-}" in
     ;;
   *)
     value="$2"
+    # Serialize the read-modify-write: settings writes can arrive in bursts
+    # (sliders, rapid toggles) and two racing writers would each persist a
+    # stale copy of the whole file, silently dropping the other's change.
+    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/omatuck-dock-config.lock"
+    flock -w 10 9 || fail "timed out waiting for another dock-config write"
     tmp=$(mktemp "$CONFIG_FILE.XXXXXX")
     if [[ $value =~ ^-?[0-9]+(\.[0-9]+)?$ || $value == "true" || $value == "false" ]]; then
       jq --arg k "$key" --argjson v "$value" '.dock.tiles //= {} | .dock.tiles[$k] = $v' "$CONFIG_FILE" >"$tmp"
