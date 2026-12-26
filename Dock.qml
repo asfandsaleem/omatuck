@@ -710,7 +710,7 @@ Item {
       marked = content.indexOf(root.autostartMarker) >= 0
     }
     onLoaded: probe()
-    onFileChanged: probe()
+    onFileChanged: reload()
     onLoadFailed: { exists = false; marked = false }
   }
 
@@ -719,9 +719,27 @@ Item {
     path: root.tileSettingsPath
     watchChanges: true
     printErrors: false
-    onLoaded: root.parseTileSettings(text())
-    onFileChanged: root.parseTileSettings(text())
+    // The 2s poll re-emits loaded even when the file is unchanged; skip the
+    // parse then so in-flight slider previews (tileOverrides) survive.
+    property string lastText: ""
+    onLoaded: {
+      var current = text()
+      if (current === lastText) return
+      lastText = current
+      root.parseTileSettings(current)
+    }
+    // fileChanged does not refresh text(); reload() re-reads and re-emits
+    // loaded. dock-config replaces the file by rename, which can also drop
+    // the watch entirely, so the poll below guarantees pickup.
+    onFileChanged: reload()
     onLoadFailed: root.tileFileSettings = ({})
+  }
+
+  Timer {
+    interval: 2000
+    repeat: true
+    running: true
+    onTriggered: tileSettingsView.reload()
   }
 
   // The dock shows on every workspace; refresh only needs to re-read
