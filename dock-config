@@ -24,7 +24,7 @@ key="${1:-}"
 case "${2:-}" in
   "")
     [[ -f $CONFIG_FILE ]] || exit 0
-    jq -r --arg k "$key" '.[$k] // empty' "$CONFIG_FILE"
+    jq -r --arg k "$key" 'if has($k) then .[$k] else empty end' "$CONFIG_FILE"
     ;;
   *)
     value="$2"

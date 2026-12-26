@@ -191,7 +191,7 @@ PanelWindow {
     // dock-config persists the same value to omatuck's settings file in the background.
     previewTile(key, value)
     if (!window.dockConfigScript) return
-    Util.execDetached('"' + window.dockConfigScript + '" ' + key + ' ' + value)
+    Util.execDetached('"' + window.dockConfigScript + '" ' + Util.shellQuote(key) + ' ' + Util.shellQuote(String(value)))
   }
   // The Options section of an app's menu, and the card Show All Windows opens.
   property bool optionsOpen: false

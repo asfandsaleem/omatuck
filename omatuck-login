@@ -27,6 +27,8 @@ fail() { echo "omatuck-login: $*" >&2; exit 1; }
 
 action="$1"
 key="$2"
+# Desktop ids become a filename; keep them inside $DIR.
+[[ $key =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || fail "bad desktop id: $key"
 path="$DIR/$key.desktop"
 
 # Claim whatever sits at $path into $claim (same filesystem, atomic rename).
@@ -54,7 +56,13 @@ restore_claim() {
     rm -rf "$claim_dir"
     return 0
   fi
-  mv -n "$claim" "$path" 2>/dev/null || mv "$claim" "$path.omatuck-orphan"
+  # mv -n reports success even when it skips an existing destination, so
+  # check the claim itself: anything left over goes to a sibling name
+  # rather than being deleted with the claim directory.
+  mv -n "$claim" "$path" 2>/dev/null || true
+  if [ -e "$claim" ] || [ -L "$claim" ]; then
+    mv "$claim" "$path.omatuck-orphan"
+  fi
   rm -rf "$claim_dir"
 }
 
